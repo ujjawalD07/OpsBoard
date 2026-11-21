@@ -89,8 +89,8 @@ docker compose up --build
 ```
 
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
-- **Backend REST API**: [http://localhost:5000](http://localhost:5000)
-- **API Health Probe**: [http://localhost:5000/health](http://localhost:5000/health)
+- **Backend REST API**: [http://localhost:5001](http://localhost:5001)
+- **API Health Probe**: [http://localhost:5001/health](http://localhost:5001/health)
 
 ---
 
@@ -111,7 +111,7 @@ cp backend/.env.example backend/.env
 cd backend
 npm install
 npm run migrate    # Applies SQL schema
-npm run dev        # Starts API on http://localhost:5000
+npm run dev        # Starts API on http://localhost:5001
 ```
 
 In a second terminal, start the background health checker:

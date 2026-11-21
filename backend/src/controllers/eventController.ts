@@ -1,9 +1,12 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { query } from '../config/db.js';
+import { AuthRequest } from '../middleware/auth.js';
 
-export const getEvents = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const getEvents = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { severity, type, service_id, limit = '50' } = req.query;
+    const accountType = req.user?.account_type || 'personal';
+    const ownerId = req.user?.id;
 
     let sql = `
       SELECT e.*, s.name as service_name
@@ -12,6 +15,13 @@ export const getEvents = async (req: Request, res: Response, next: NextFunction)
     `;
     const params: unknown[] = [];
     const conditions: string[] = [];
+
+    if (accountType === 'team') {
+      conditions.push("e.account_type = 'team'");
+    } else {
+      params.push(ownerId);
+      conditions.push(`(e.owner_id = $${params.length} AND e.account_type = 'personal')`);
+    }
 
     if (severity && typeof severity === 'string') {
       params.push(severity);
@@ -45,4 +55,3 @@ export const getEvents = async (req: Request, res: Response, next: NextFunction)
     next(err);
   }
 };
-

@@ -7,6 +7,7 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'dev-jwt-insecure-secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   apiKeySecret: process.env.API_KEY_SECRET || 'dev-opsboard-ci-secret-token',
+  teamInviteCode: process.env.TEAM_INVITE_CODE || 'opsboard-team-invite',
   databaseUrl: process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/opsboard',
   worker: {
     defaultIntervalSeconds: parseInt(process.env.HEALTH_CHECK_DEFAULT_INTERVAL_SECONDS || '30', 10),

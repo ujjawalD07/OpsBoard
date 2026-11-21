@@ -17,6 +17,7 @@ RUN npm install --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY src/migrations/001_initial_schema.sql ./dist/migrations/
+COPY src/migrations/002_account_types.sql ./dist/migrations/
 
 EXPOSE 5000
 CMD ["node", "dist/server.js"]

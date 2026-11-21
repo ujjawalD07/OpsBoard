@@ -90,5 +90,6 @@ export interface User {
   id: string;
   email: string;
   role: string;
+  account_type: 'personal' | 'team';
 }
 

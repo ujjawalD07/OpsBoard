@@ -1,0 +1,12 @@
+email: ujjawald@gmail.com
+pass: 123456
+
+email: nishtha@gmail.com        
+pass: 123456
+
+
+-- TO GENERATE AND SAVE TOKEN FOR AN ACCOUNT FOR TESTING --
+export TOKEN=$(curl -s -X POST http://127.0.0.1:5001/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"nishtha@gmail.com","password":"123456"}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['data']['token'])")

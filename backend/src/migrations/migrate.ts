@@ -8,16 +8,20 @@ const __dirname = path.dirname(__filename);
 
 export async function runMigrations() {
   console.log('[Migration] Running database migrations...');
-  const schemaPath = path.join(__dirname, '001_initial_schema.sql');
-  const sql = fs.readFileSync(schemaPath, 'utf8');
+  const migrations = ['001_initial_schema.sql', '002_account_types.sql'];
 
-  try {
-    await pool.query(sql);
-    console.log('[Migration] Database migrations applied successfully.');
-  } catch (error) {
-    console.error('[Migration] Failed to run database migrations:', error);
-    throw error;
+  for (const file of migrations) {
+    const schemaPath = path.join(__dirname, file);
+    const sql = fs.readFileSync(schemaPath, 'utf8');
+    try {
+      await pool.query(sql);
+      console.log(`[Migration] Applied: ${file}`);
+    } catch (error) {
+      console.error(`[Migration] Failed: ${file}`, error);
+      throw error;
+    }
   }
+  console.log('[Migration] All migrations applied successfully.');
 }
 
 // Allow standalone execution via `npm run migrate`

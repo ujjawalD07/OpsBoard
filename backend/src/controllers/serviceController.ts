@@ -1,88 +1,118 @@
 import { Request, Response, NextFunction } from 'express';
 import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { AuthRequest } from '../middleware/auth.js';
 import { recordEvent } from '../services/eventService.js';
 
-export const listServices = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+// Helper: build WHERE clause based on account type
+// - team users  → see ALL team services (shared dashboard)
+// - personal    → see only their own services
+function buildOwnerFilter(
+  req: AuthRequest,
+  existingParams: unknown[],
+  hasWhereClause = false
+): { clause: string; params: unknown[] } {
+  const params = [...existingParams];
+  const accountType = req.user?.account_type || 'personal';
+  const prefix = hasWhereClause ? 'AND' : 'WHERE';
+
+  if (accountType === 'team') {
+    params.push('team');
+    return { clause: `${prefix} s.account_type = $${params.length}`, params };
+  } else {
+    params.push(req.user?.id);
+    params.push('personal');
+    return {
+      clause: `${prefix} s.owner_id = $${params.length - 1} AND s.account_type = $${params.length}`,
+      params,
+    };
+  }
+}
+
+export const listServices = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { environment } = req.query;
+    const params: unknown[] = [];
     let sql = `
-      SELECT s.*, 
+      SELECT s.*,
         (SELECT json_build_object('status', hc.status, 'response_time_ms', hc.response_time_ms, 'checked_at', hc.checked_at)
-         FROM health_checks hc 
-         WHERE hc.service_id = s.id 
+         FROM health_checks hc
+         WHERE hc.service_id = s.id
          ORDER BY hc.checked_at DESC LIMIT 1) as latest_health,
         (SELECT json_build_object('version', d.version, 'status', d.status, 'started_at', d.started_at)
-         FROM deployments d 
-         WHERE d.service_id = s.id 
+         FROM deployments d
+         WHERE d.service_id = s.id
          ORDER BY d.started_at DESC LIMIT 1) as latest_deployment
       FROM services s
     `;
-    const params: unknown[] = [];
 
+    let hasWhere = false;
     if (environment && typeof environment === 'string') {
-      sql += ' WHERE s.environment = $1';
       params.push(environment);
+      sql += ` WHERE s.environment = $${params.length}`;
+      hasWhere = true;
     }
 
-    sql += ' ORDER BY s.name ASC';
-    const result = await query(sql, params);
+    const { clause, params: newParams } = buildOwnerFilter(req, params, hasWhere);
+    sql += ` ${clause} ORDER BY s.name ASC`;
 
-    res.json({
-      success: true,
-      data: result.rows,
-    });
+    const result = await query(sql, newParams);
+    res.json({ success: true, data: result.rows });
   } catch (err) {
     next(err);
   }
 };
 
-export const createService = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const createService = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { name, description, environment = 'production', health_url, repository, check_interval_seconds = 30 } = req.body;
+    const accountType = req.user?.account_type || 'personal';
+    const ownerId = req.user?.id;
 
     if (!name || !health_url) {
       throw new AppError('Service name and health_url are required', 400, 'INVALID_INPUT');
     }
-
-    // Basic URL check
-    try {
-      new URL(health_url);
-    } catch {
+    try { new URL(health_url); } catch {
       throw new AppError('Invalid health_url format. Must be an absolute HTTP/HTTPS URL', 400, 'INVALID_URL');
     }
 
     const result = await query(
-      `INSERT INTO services (name, description, environment, health_url, repository, check_interval_seconds)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO services (name, description, environment, health_url, repository, check_interval_seconds, owner_id, account_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
-      [name.trim(), description || null, environment, health_url.trim(), repository || null, check_interval_seconds]
+      [name.trim(), description || null, environment, health_url.trim(), repository || null, check_interval_seconds, ownerId, accountType]
     );
 
     const service = result.rows[0];
-
     await recordEvent({
       service_id: service.id,
       type: 'SYSTEM',
       severity: 'info',
-      message: `New service registered: ${service.name} (${service.environment})`,
+      message: `New service registered: ${service.name} (${service.environment}) [${accountType}]`,
       metadata: { serviceId: service.id, healthUrl: service.health_url },
+      owner_id: ownerId,
+      account_type: accountType,
     });
 
-    res.status(201).json({
-      success: true,
-      data: service,
-    });
+    res.status(201).json({ success: true, data: service });
   } catch (err) {
     next(err);
   }
 };
 
-export const getServiceById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const getServiceById = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params;
+    const accountType = req.user?.account_type || 'personal';
+    const ownerId = req.user?.id;
 
-    const serviceRes = await query('SELECT * FROM services WHERE id = $1', [id]);
+    let serviceRes;
+    if (accountType === 'team') {
+      serviceRes = await query("SELECT * FROM services WHERE id = $1 AND account_type = 'team'", [id]);
+    } else {
+      serviceRes = await query('SELECT * FROM services WHERE id = $1 AND owner_id = $2', [id, ownerId]);
+    }
+
     if (serviceRes.rows.length === 0) {
       throw new AppError('Service not found', 404, 'SERVICE_NOT_FOUND');
     }
@@ -107,12 +137,20 @@ export const getServiceById = async (req: Request, res: Response, next: NextFunc
   }
 };
 
-export const updateService = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const updateService = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params;
     const { name, description, environment, health_url, repository, check_interval_seconds } = req.body;
+    const accountType = req.user?.account_type || 'personal';
+    const ownerId = req.user?.id;
 
-    const existing = await query('SELECT * FROM services WHERE id = $1', [id]);
+    let existing;
+    if (accountType === 'team') {
+      existing = await query("SELECT * FROM services WHERE id = $1 AND account_type = 'team'", [id]);
+    } else {
+      existing = await query('SELECT * FROM services WHERE id = $1 AND owner_id = $2', [id, ownerId]);
+    }
+
     if (existing.rows.length === 0) {
       throw new AppError('Service not found', 404, 'SERVICE_NOT_FOUND');
     }
@@ -120,7 +158,7 @@ export const updateService = async (req: Request, res: Response, next: NextFunct
     const current = existing.rows[0];
     const updated = await query(
       `UPDATE services
-       SET name = $1, description = $2, environment = $3, health_url = $4, 
+       SET name = $1, description = $2, environment = $3, health_url = $4,
            repository = $5, check_interval_seconds = $6, updated_at = NOW()
        WHERE id = $7
        RETURNING *`,
@@ -135,20 +173,29 @@ export const updateService = async (req: Request, res: Response, next: NextFunct
       ]
     );
 
-    res.json({
-      success: true,
-      data: updated.rows[0],
-    });
+    res.json({ success: true, data: updated.rows[0] });
   } catch (err) {
     next(err);
   }
 };
 
-export const deleteService = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const deleteService = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params;
+    const accountType = req.user?.account_type || 'personal';
+    const ownerId = req.user?.id;
 
-    const result = await query('DELETE FROM services WHERE id = $1 RETURNING name', [id]);
+    let result;
+    if (accountType === 'team') {
+      // Only admin can delete in team mode
+      if (req.user?.role !== 'admin') {
+        throw new AppError('Only admins can delete services in team mode', 403, 'FORBIDDEN');
+      }
+      result = await query("DELETE FROM services WHERE id = $1 AND account_type = 'team' RETURNING name", [id]);
+    } else {
+      result = await query('DELETE FROM services WHERE id = $1 AND owner_id = $2 RETURNING name', [id, ownerId]);
+    }
+
     if (result.rows.length === 0) {
       throw new AppError('Service not found', 404, 'SERVICE_NOT_FOUND');
     }
@@ -157,14 +204,12 @@ export const deleteService = async (req: Request, res: Response, next: NextFunct
       type: 'SYSTEM',
       severity: 'warning',
       message: `Service deleted: ${result.rows[0].name}`,
+      owner_id: ownerId,
+      account_type: accountType,
     });
 
-    res.json({
-      success: true,
-      data: { message: 'Service deleted successfully' },
-    });
+    res.json({ success: true, data: { message: 'Service deleted successfully' } });
   } catch (err) {
     next(err);
   }
 };
-

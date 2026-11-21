@@ -36,3 +36,10 @@ Thumbs.db
 coverage/
 .nyc_output/
 
+# Documentation & scratch files
+*.docx
+*.doc
+*.pdf
+*.txt
+
+

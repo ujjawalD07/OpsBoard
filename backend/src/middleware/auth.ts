@@ -7,6 +7,7 @@ export interface AuthRequest extends Request {
     id: string;
     email: string;
     role: string;
+    account_type: string;
   };
 }
 
@@ -23,7 +24,7 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const decoded = jwt.verify(token, config.jwtSecret) as { id: string; email: string; role: string };
+    const decoded = jwt.verify(token, config.jwtSecret) as { id: string; email: string; role: string; account_type: string };
     req.user = decoded;
     next();
   } catch (err) {
@@ -38,7 +39,7 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
 export const authenticateApiKeyOrToken = (req: AuthRequest, res: Response, next: NextFunction): void => {
   const apiKeyHeader = req.headers['x-api-key'] || req.headers['x-opsboard-token'];
   if (apiKeyHeader && apiKeyHeader === config.apiKeySecret) {
-    req.user = { id: 'ci-runner', email: 'ci@opsboard.local', role: 'operator' };
+    req.user = { id: 'ci-runner', email: 'ci@opsboard.local', role: 'operator', account_type: 'team' };
     next();
     return;
   }

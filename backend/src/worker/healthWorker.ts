@@ -78,6 +78,9 @@ async function performHealthChecks(): Promise<void> {
       await query('UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2', [newStatus, service.id]);
 
       // Detect state transitions and create operational events
+      const serviceOwnerId = (service as any).owner_id || null;
+      const serviceAccountType = (service as any).account_type || 'personal';
+
       if (previousStatus === 'down' && newStatus === 'healthy') {
         await recordEvent({
           service_id: service.id,
@@ -89,6 +92,8 @@ async function performHealthChecks(): Promise<void> {
             newStatus,
             responseTimeMs: result.responseTimeMs,
           },
+          owner_id: serviceOwnerId,
+          account_type: serviceAccountType,
         });
       } else if (previousStatus !== 'down' && newStatus === 'down') {
         await recordEvent({
@@ -102,6 +107,8 @@ async function performHealthChecks(): Promise<void> {
             statusCode: result.statusCode,
             errorMessage: result.errorMessage,
           },
+          owner_id: serviceOwnerId,
+          account_type: serviceAccountType,
         });
       } else if (previousStatus === 'healthy' && newStatus === 'warning') {
         await recordEvent({
@@ -110,6 +117,8 @@ async function performHealthChecks(): Promise<void> {
           severity: 'warning',
           message: `Service '${service.name}' degraded latency warning: ${result.responseTimeMs}ms`,
           metadata: { responseTimeMs: result.responseTimeMs },
+          owner_id: serviceOwnerId,
+          account_type: serviceAccountType,
         });
       }
     }

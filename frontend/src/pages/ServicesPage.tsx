@@ -33,6 +33,8 @@ export const ServicesPage: React.FC = () => {
 
   useEffect(() => {
     fetchServices();
+    const interval = setInterval(fetchServices, 15000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleCreate = async (e: React.FormEvent) => {

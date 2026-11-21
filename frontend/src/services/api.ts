@@ -27,7 +27,7 @@ export const authApi = {
     const res = await api.post<{ success: boolean; data: { user: User; token: string } }>('/auth/login', credentials);
     return res.data.data;
   },
-  register: async (credentials: { email: string; password: string }) => {
+  register: async (credentials: { email: string; password: string; account_type: 'personal' | 'team'; invite_code?: string }) => {
     const res = await api.post<{ success: boolean; data: { user: User; token: string } }>('/auth/register', credentials);
     return res.data.data;
   },
